@@ -580,6 +580,10 @@ int main(int argc, char **argv) {
     }
 
     int N = (argc > 1) ? atoi(argv[1]) : DEFAULT_ITERS;
+    if (N <= 0) {
+        fprintf(stderr, "iteration count must be a positive integer\n");
+        return 2;
+    }
     printf("CLLS-Instance%d benchmark -- %d iterations per algorithm\n",
            CLLS_INSTANCE, N);
     printf("Params: n=%d q=%d k=%d l=%d eta=%d beta=%d omega=%d "
@@ -597,6 +601,11 @@ int main(int argc, char **argv) {
     double *t_setkeys = malloc(sizeof(double) * (size_t)N);
     double *t_sign = malloc(sizeof(double) * (size_t)N);
     double *t_verify = malloc(sizeof(double) * (size_t)N);
+    double *sorted = malloc(sizeof(double) * (size_t)N);
+    if (!t_setup || !t_extract || !t_setkeys || !t_sign || !t_verify || !sorted) {
+        fprintf(stderr, "out of memory for %d iterations\n", N);
+        return 2;
+    }
 
     int extract_retries_total = 0, sign_retries_total = 0;
     int extract_retries_max = 0, sign_retries_max = 0;
@@ -703,10 +712,8 @@ int main(int argc, char **argv) {
            (double)sign_retries_total / N, sign_retries_max);
 
     printf("\n=== VANET real-time budget check (3GPP TS 22.186: 10-25ms) ===\n");
-    double *combined = malloc(sizeof(double) * (size_t)N);
-    for (int i = 0; i < N; i++) combined[i] = t_sign[i]; /* signing is the recurring op */
-    double *sorted = malloc(sizeof(double) * (size_t)N);
-    memcpy(sorted, combined, sizeof(double) * (size_t)N);
+    /* signing is the recurring op */
+    memcpy(sorted, t_sign, sizeof(double) * (size_t)N);
     qsort(sorted, (size_t)N, sizeof(double), cmp_double);
     int within10 = 0, within25 = 0;
     for (int i = 0; i < N; i++) {
@@ -717,7 +724,6 @@ int main(int argc, char **argv) {
     printf("Signing runs within 25ms: %d/%d (%.1f%%)\n", within25, N, 100.0*within25/N);
 
     free(sorted);
-    free(combined);
     free(t_setup); free(t_extract); free(t_setkeys); free(t_sign); free(t_verify);
     return correctness_failures ? 1 : 0;
 }
