@@ -1,0 +1,12 @@
+# tools/vanet_model is an analytical model script: single-letter names follow
+# the paper's notation (N vehicles, W/H plot size, S/S2 moments, X/Y axis maps).
+[BASIC]
+good-names=i,j,k,f,o,N,W,H,S,S2,L,A,X,Y
+
+[MESSAGES CONTROL]
+disable=missing-module-docstring,
+        missing-function-docstring,
+        too-many-arguments,
+        too-many-positional-arguments,
+        too-many-locals,
+        too-many-nested-blocks

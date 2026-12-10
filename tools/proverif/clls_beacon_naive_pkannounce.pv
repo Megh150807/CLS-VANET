@@ -1,0 +1,113 @@
+(*
+ * clls_beacon_naive_pkannounce.pv -- companion to clls_beacon.pv.
+ *
+ * Identical model EXCEPT VerifierPkAnnounce always overwrites its
+ * (id -> public key) cache with the latest PK_ANNOUNCE seen, instead of
+ * pinning on first sight -- the ONLY difference from clls_beacon.pv.
+ *
+ * HISTORY: the pre-attestation version of this file was run for real on
+ * 2026-09-17 alongside clls_beacon.pv and failed identically (see
+ * tools/proverif/README.md). This version adds the KGC-signed (id, w1)
+ * attestation (src/clls/clls_attest.h) both files now require. Question
+ * this file specifically answers: once the attestation check is in
+ * place, does the overwrite-vs-pin caching policy still matter for this
+ * attack? (Short answer, if this run matches clls_beacon.pv: no -- an
+ * attacker still cannot produce a *valid* attestation for idHonest
+ * paired with its own key, because the attestation exchange only ever
+ * happens between the real KGC and the real vehicle over the private
+ * secureCh, so the overwrite policy has nothing exploitable to overwrite
+ * *with*. Pinning remains good practice for other reasons -- e.g. a
+ * legitimate re-attestation replay/reordering -- just not required to
+ * block *this* specific attack once attestation is checked.)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *)
+
+free net: channel.
+free secureCh: channel [private].
+
+type skey.
+type pkey.
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, sk: skey; getmess(sign(m, sk)) = m.
+reduc forall m: bitstring, sk: skey; checksign(sign(m, sk), pk(sk)) = m.
+
+fun combine(bitstring, bitstring): skey.
+fun deriveShare(bitstring, bitstring, bitstring): bitstring.
+
+event BeaconSigned(bitstring, bitstring, bitstring, bitstring).
+event BeaconAccepted(bitstring, bitstring, bitstring, bitstring).
+
+table pkCache(bitstring, pkey).
+table seenSeq(bitstring, bitstring).
+
+free mskKGC: bitstring [private].
+
+let KGC(idParty: bitstring, attestorSk: skey) =
+  new rho1: bitstring;
+  let dshare = deriveShare(mskKGC, idParty, rho1) in
+  out(secureCh, dshare);
+  in(secureCh, (=idParty, w1Reported: pkey));
+  let attestation = sign((idParty, w1Reported), attestorSk) in
+  out(secureCh, attestation).
+
+let Vehicle(idV: bitstring) =
+  in(secureCh, dshare: bitstring);
+  new xa: bitstring;
+  let usk = combine(dshare, xa) in
+  let upk = pk(usk) in
+  out(secureCh, (idV, upk));
+  in(secureCh, attestation: bitstring);
+
+  out(net, (idV, upk, attestation));
+
+  new seqA: bitstring; new tsA: bitstring; new app: bitstring;
+  let m1 = (idV, seqA, tsA, app) in
+  event BeaconSigned(idV, seqA, tsA, app);
+  out(net, sign(m1, usk));
+
+  new seqB: bitstring; new tsB: bitstring;
+  let m2 = (idV, seqB, tsB, app) in
+  event BeaconSigned(idV, seqB, tsB, app);
+  out(net, sign(m2, usk)).
+
+(* THE ONLY DIFFERENCE FROM clls_beacon.pv: no pinning check, always
+ * overwrite -- but still requires a valid attestation first. *)
+let VerifierPkAnnounceNaive(attestorPk: pkey) =
+  in(net, (idA: bitstring, keyA: pkey, att: bitstring));
+  let (=idA, =keyA) = checksign(att, attestorPk) in
+  insert pkCache(idA, keyA).
+
+let VerifierBeacon() =
+  in(net, sg: bitstring);
+  let (idB: bitstring, seqB: bitstring, tsB: bitstring, appB: bitstring) = getmess(sg) in
+  get pkCache(=idB, pkB) in
+    let checked = checksign(sg, pkB) in
+    let (=idB, =seqB, =tsB, =appB) = checked in
+    get seenSeq(=idB, =seqB) in
+      0
+    else
+      insert seenSeq(idB, seqB);
+      event BeaconAccepted(idB, seqB, tsB, appB).
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  event(BeaconAccepted(id, seq, ts, app)).
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  event(BeaconAccepted(id, seq, ts, app)) ==> event(BeaconSigned(id, seq, ts, app)).
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  inj-event(BeaconAccepted(id, seq, ts, app)) ==> inj-event(BeaconSigned(id, seq, ts, app)).
+
+free idHonest: bitstring.
+
+process
+  new attestorSk: skey;
+  out(net, pk(attestorSk)) |
+  out(net, mskKGC) |
+  ( !KGC(idHonest, attestorSk) ) |
+  ( !Vehicle(idHonest) ) |
+  ( !VerifierPkAnnounceNaive(pk(attestorSk)) ) |
+  ( !VerifierBeacon() )

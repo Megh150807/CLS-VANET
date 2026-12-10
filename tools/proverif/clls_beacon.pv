@@ -1,0 +1,196 @@
+(*
+ * clls_beacon.pv -- ProVerif (Dolev-Yao) model of the CLLS beacon
+ * protocol implemented in src/clls/clls_beacon.{h,c}, plus an
+ * abstraction of KGC issuance (Algorithm 2, Extract-Partial-Private-Key)
+ * upstream of it, and now also the KGC-signed (id, w1) attestation
+ * (src/clls/clls_attest.h) that PK_ANNOUNCE carries.
+ *
+ * HISTORY: the first version of this model (no attestation, PK_ANNOUNCE
+ * trusted at face value, pinned on first sight) was run for real on
+ * 2026-09-17 and FAILED all three queries below -- an attacker with no
+ * KGC involvement could mint its own (id, w1) pair and have it accepted.
+ * See tools/proverif/README.md "The finding this produced" for that
+ * trace. This version adds the attestation check clls_attest.h /
+ * VerifierPkAnnounce below now require, closing that gap -- see
+ * README.md for whether the re-run below actually confirms that.
+ *
+ * SCOPE -- read this before reading anything else in this file.
+ * ProVerif treats sign/verify as an idealised, unforgeable black-box
+ * primitive (the standard symbolic/Dolev-Yao abstraction). This model
+ * checks PROTOCOL-LOGIC properties on top of that assumption --
+ * authentication, no-replay, no-key-escrow, no-identity-minting. It
+ * does NOT, and cannot, check the lattice cryptography itself
+ * (Module-LWE/Module-SIS hardness) -- that is proven separately in the
+ * CLLS paper via a reduction, not by protocol model checking. A clean
+ * result here says "the protocol is wired together correctly around
+ * CLLS", not "CLLS's signature is secure".
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *)
+
+(* ===== Channels ===== *)
+free net: channel.
+(* Extract-Partial-Private-Key's "secure channel" (paper section 6.1,
+ * Algorithm 2 step 21): modelled as fully confidential + authenticated
+ * -- off the Dolev-Yao attacker's radar entirely. There is no wire
+ * frame for Extract in src/clls (only BEACON/PK_ANNOUNCE were built --
+ * see docs/M5-packet-protocol.md, "out of scope"), so this is a
+ * protocol-logic abstraction of Algorithm 2, not validated against
+ * byte-level code the way the beacon part below is. *)
+free secureCh: channel [private].
+
+(* ===== Signature primitive (standard ProVerif idiom) ===== *)
+type skey.
+type pkey.
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, sk: skey; getmess(sign(m, sk)) = m.
+reduc forall m: bitstring, sk: skey; checksign(sign(m, sk), pk(sk)) = m.
+
+(* ===== Certificateless key combination =====
+ * Models Set-Private-Key (Algorithms 4-5): the vehicle's effective
+ * signing key is a one-way combination of (a) the KGC-issued partial
+ * key share and (b) the vehicle's own locally-generated secret xa. No
+ * destructor recovers either input from the combined key -- the
+ * protocol-logic shadow of the lattice sum w = A*d_a0 + x_a being
+ * one-way. This is what gives CLLS its no-escrow property: the KGC's
+ * share alone is not a usable signing key. *)
+fun combine(bitstring, bitstring): skey.
+
+(* Extract-Partial-Private-Key, abstracted as a KDF-shaped step over the
+ * KGC's master secret, the vehicle id, and a fresh KGC-side nonce. *)
+fun deriveShare(bitstring, bitstring, bitstring): bitstring.
+
+(* ===== Events (for correspondence / injective-correspondence queries) ===== *)
+event BeaconSigned(bitstring, bitstring, bitstring, bitstring).  (* id, seq, ts, app *)
+event BeaconAccepted(bitstring, bitstring, bitstring, bitstring).
+
+(* ===== Persistent state (ProVerif tables) =====
+ * pkCache: the verifier's (id -> public key) binding, written ONCE on
+ * the first PK_ANNOUNCE seen for an id and never overwritten after --
+ * TOFU pinning, the policy this model recommends.
+ * seenSeq: sequence numbers already accepted per id, for replay
+ * rejection (mirrors the receiver-side policy clls_beacon.h describes
+ * but does not itself enforce -- clls_beacon_verify only checks the
+ * signature; seq/replay tracking is the caller's job, modelled here). *)
+table pkCache(bitstring, pkey).
+table seenSeq(bitstring, bitstring).
+
+(* ===== KGC ===== *)
+free mskKGC: bitstring [private].
+
+(* KGC also attests (id, w1) once the vehicle reports its own derived w1
+ * back over the SAME trusted registration channel -- the KGC cannot
+ * compute w1 itself (it never learns xa, preserving no-escrow), so this
+ * is a two-step exchange within one enrollment session, exactly
+ * matching src/clls/clls_attest.h's deployment model. attestorSk is
+ * scoped to KGC only -- Vehicle never sees it, only the resulting
+ * signature. *)
+let KGC(idParty: bitstring, attestorSk: skey) =
+  new rho1: bitstring;
+  let dshare = deriveShare(mskKGC, idParty, rho1) in
+  out(secureCh, dshare);
+  in(secureCh, (=idParty, w1Reported: pkey));
+  let attestation = sign((idParty, w1Reported), attestorSk) in
+  out(secureCh, attestation).
+
+(* ===== Vehicle: enroll (incl. receiving its KGC attestation), then
+ * broadcast one PK_ANNOUNCE and two BEACONs with distinct seq over
+ * identical app content (the replay-mechanism premise from
+ * clls_beacon.h / docs/M5-packet-protocol.md). ===== *)
+let Vehicle(idV: bitstring) =
+  in(secureCh, dshare: bitstring);
+  new xa: bitstring;
+  let usk = combine(dshare, xa) in
+  let upk = pk(usk) in
+  out(secureCh, (idV, upk));
+  in(secureCh, attestation: bitstring);
+
+  out(net, (idV, upk, attestation));  (* PK_ANNOUNCE, now attested *)
+
+  new seqA: bitstring; new tsA: bitstring; new app: bitstring;
+  let m1 = (idV, seqA, tsA, app) in
+  event BeaconSigned(idV, seqA, tsA, app);
+  out(net, sign(m1, usk));
+
+  new seqB: bitstring; new tsB: bitstring;
+  let m2 = (idV, seqB, tsB, app) in
+  event BeaconSigned(idV, seqB, tsB, app);
+  out(net, sign(m2, usk)).
+
+(* ===== Verifier ===== *)
+
+(* PK_ANNOUNCE: verify the KGC attestation FIRST -- an announcement with
+ * no valid attestation for this exact (id, key) is not evidence of
+ * anything and must never reach the cache. Only then pin on first
+ * sight (kept as defense in depth; see the file header). *)
+let VerifierPkAnnounce(attestorPk: pkey) =
+  in(net, (idA: bitstring, keyA: pkey, att: bitstring));
+  let (=idA, =keyA) = checksign(att, attestorPk) in
+  get pkCache(=idA, storedKey) in
+    0  (* already pinned for this id -- drop, do not overwrite *)
+  else
+    insert pkCache(idA, keyA).
+
+(* BEACON: look up the pinned key by id (parsed unauthenticated first,
+ * same decode-then-verify split as clls_beacon_decode/clls_beacon_verify),
+ * check the signature against it, then reject duplicate seq. *)
+let VerifierBeacon() =
+  in(net, sg: bitstring);
+  let (idB: bitstring, seqB: bitstring, tsB: bitstring, appB: bitstring) = getmess(sg) in
+  get pkCache(=idB, pkB) in
+    let checked = checksign(sg, pkB) in
+    let (=idB, =seqB, =tsB, =appB) = checked in
+    get seenSeq(=idB, =seqB) in
+      0  (* replay: this seq already accepted for this id -- drop *)
+    else
+      insert seenSeq(idB, seqB);
+      event BeaconAccepted(idB, seqB, tsB, appB).
+
+(* ===== Queries =====
+ *
+ * (1) Sanity: a legitimate run really does reach acceptance (catches a
+ *     vacuously-true model where nothing ever happens).
+ * (2) Authentication: nothing is accepted unless it was actually signed
+ *     with exactly that content -- catches forgery/tampering by a
+ *     network attacker.
+ * (3) No replay: injective correspondence -- each acceptance corresponds
+ *     to a DISTINCT signing event. An attacker replaying an intercepted
+ *     frame cannot get a second acceptance for content that was only
+ *     ever signed once (backed by the seenSeq table above).
+ * (4) No key escrow: mskKGC is leaked to the attacker unconditionally
+ *     below (see the `out(net, mskKGC)` in the main process) and (2)/(3)
+ *     are re-checked under that strictly stronger attacker. If they
+ *     still hold, the KGC alone -- without the vehicle's own xa --
+ *     cannot forge that vehicle's beacons. Leaking mskKGC only adds
+ *     attacker power, so this subsumes the weaker network-only-attacker
+ *     case; there is no separate query for that case.
+ *
+ * The attestor's own key pair (attestorSk / pk(attestorSk)) is generated
+ * once in the process below and its public half handed to
+ * VerifierPkAnnounce directly (modelling out-of-band pre-provisioning to
+ * every vehicle at manufacture, same as kgc->rho/kgc->t1 already were).
+ * attestorSk itself is never leaked to the attacker -- it is scoped to
+ * KGC() only, matching that only the KGC ever holds it.
+ *)
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  event(BeaconAccepted(id, seq, ts, app)).
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  event(BeaconAccepted(id, seq, ts, app)) ==> event(BeaconSigned(id, seq, ts, app)).
+
+query id: bitstring, seq: bitstring, ts: bitstring, app: bitstring;
+  inj-event(BeaconAccepted(id, seq, ts, app)) ==> inj-event(BeaconSigned(id, seq, ts, app)).
+
+free idHonest: bitstring.
+
+process
+  new attestorSk: skey;
+  out(net, pk(attestorSk)) |  (* attestor public key: pre-provisioned, public *)
+  out(net, mskKGC) |          (* no-escrow stress test -- see (4) above *)
+  ( !KGC(idHonest, attestorSk) ) |
+  ( !Vehicle(idHonest) ) |
+  ( !VerifierPkAnnounce(pk(attestorSk)) ) |
+  ( !VerifierBeacon() )

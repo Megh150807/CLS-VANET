@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  x86:
+    name: x86-64 (${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [x86-c, x86-c-asan]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
+      - name: configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: test
+        run: ctest --preset ${{ matrix.preset }}
+
+  kat-oracle:
+    name: KAT oracle (unmodified reference)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: bash tools/kat_oracle/run_oracle.sh
+
+  arm64:
+    name: AArch64 native (${{ matrix.preset }})
+    runs-on: ubuntu-24.04-arm      # GitHub-hosted native ARM — no qemu
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [arm64-neon-native, arm64-c]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
+      - name: configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: test
+        run: ctest --preset ${{ matrix.preset }}
+      - name: KAT oracle (native ARM)
+        run: bash tools/kat_oracle/run_oracle.sh

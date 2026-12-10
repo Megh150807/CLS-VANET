@@ -1,0 +1,21 @@
+# param_check_i{1,2,3}: verify the compiled CLLS parameter macros match the
+# paper. Registered as CTest cases so CI fails on transcription drift.
+foreach(N IN ITEMS 1 2 3)
+  set(_tgt param_check_i${N})
+  add_executable(${_tgt} param_check.c)
+  set_target_properties(${_tgt} PROPERTIES C_STANDARD 11)
+  target_compile_definitions(${_tgt} PRIVATE CLLS_INSTANCE=${N})
+  target_compile_options(${_tgt} PRIVATE
+    "SHELL:-include ${CMAKE_SOURCE_DIR}/src/core/clls_params/i${N}.h")
+  if(CLLS_GAMMA1_VERBATIM)
+    target_compile_definitions(${_tgt} PRIVATE CLLS_GAMMA1_VERBATIM=1)
+  endif()
+  if(CLLS_BETA_VERBATIM)
+    target_compile_definitions(${_tgt} PRIVATE CLLS_BETA_VERBATIM=1)
+  endif()
+  target_link_libraries(${_tgt} PRIVATE clls_warnings)
+  if(CLLS_BUILD_TESTS)
+    add_test(NAME param_check.i${N} COMMAND ${_tgt})
+    set_tests_properties(param_check.i${N} PROPERTIES LABELS "params;i${N}")
+  endif()
+endforeach()

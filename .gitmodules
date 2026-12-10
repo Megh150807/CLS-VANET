@@ -1,0 +1,6 @@
+[submodule "third_party/dilithium"]
+	path = third_party/dilithium
+	url = https://github.com/pq-crystals/dilithium.git
+[submodule "third_party/neon-ntt"]
+	path = third_party/neon-ntt
+	url = https://github.com/neon-ntt/neon-ntt.git

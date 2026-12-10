@@ -1,0 +1,49 @@
+# Build trees
+/build/
+/build-*/
+/out/
+cmake-build-*/
+
+# CMake / test scratch
+CMakeUserPresets.json
+Testing/
+_deps/
+*.o
+*.a
+*.so
+*.gcda
+*.gcno
+coverage*/
+*.profraw
+*.profdata
+
+# Benchmark run outputs (scripts/arm-bench.sh writes timestamped dirs here)
+/results/
+
+# KAT oracle work area
+/tools/kat_oracle/work/
+/tools/kat_oracle/*/tvecs*
+tvecs[0-9]
+
+# Editor / OS / language REPLs
+.Rhistory
+*.Rhistory
+.Rproj.user/
+__pycache__/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+*.swp
+.DS_Store
+
+# Local-only material (not part of the published code)
+/clls-vanet-code-*/
+*.zip
+*.docx
+chat-transcript*.md
+/graphify-out/
+/docs/Untitled*.ipynb
+# Published paper (Elsevier copyright) — cite it, don't redistribute
+/docs/reference/

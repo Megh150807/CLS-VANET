@@ -1,0 +1,18 @@
+CLLS-VANET
+Copyright 2026 the CLLS-VANET project authors
+<!-- replace the line above with your name, e.g. "Copyright 2026 Jane Doe" -->
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------------
+Third-party components (vendored under third_party/, not covered by the
+copyright above; each retains its own license):
+
+  * pq-crystals/dilithium  (third_party/dilithium)
+      Public Domain (CC0 1.0) or Apache License 2.0, at your option.
+      See third_party/dilithium/LICENSE. Keccak and the RNG are public-domain
+      code from the Keccak team / NIST.
+
+  * neon-ntt  (third_party/neon-ntt)
+      MIT License or CC0 1.0 Universal, at your option; per-file headers are
+      authoritative. See third_party/neon-ntt/LICENSE.

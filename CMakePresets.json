@@ -1,0 +1,92 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 23, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CLLS_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "x86-c",
+      "displayName": "x86-64 portable C (primary local target)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CLLS_ENABLE_AVX2": "OFF",
+        "CLLS_ENABLE_NEON": "OFF"
+      }
+    },
+    {
+      "name": "x86-avx2",
+      "displayName": "x86-64 AVX2 (secondary)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CLLS_ENABLE_AVX2": "ON",
+        "CLLS_ENABLE_NEON": "OFF"
+      }
+    },
+    {
+      "name": "x86-c-asan",
+      "displayName": "x86-64 C with ASan+UBSan",
+      "inherits": "x86-c",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CLLS_ENABLE_ASAN": "ON",
+        "CLLS_ENABLE_UBSAN": "ON"
+      }
+    },
+    {
+      "name": "arm64-c",
+      "displayName": "AArch64 portable C (build natively on cloud ARM box / CI)",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-aarch64.cmake",
+      "cacheVariables": {
+        "CLLS_ENABLE_NEON": "OFF",
+        "CMAKE_C_FLAGS": "-march=armv8-a",
+        "CMAKE_CXX_FLAGS": "-march=armv8-a"
+      }
+    },
+    {
+      "name": "arm64-neon",
+      "displayName": "AArch64 NEON (primary benchmark target; cloud ARM box / Pi)",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-aarch64.cmake",
+      "cacheVariables": {
+        "CLLS_ENABLE_NEON": "ON",
+        "CMAKE_C_FLAGS": "-march=armv8-a",
+        "CMAKE_CXX_FLAGS": "-march=armv8-a"
+      }
+    },
+    {
+      "name": "arm64-neon-native",
+      "displayName": "AArch64 NEON, host==target, -mcpu=native (run ON the Pi / ARM box)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CLLS_ENABLE_NEON": "ON",
+        "CMAKE_C_FLAGS": "-mcpu=native",
+        "CMAKE_CXX_FLAGS": "-mcpu=native"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "x86-c",       "configurePreset": "x86-c" },
+    { "name": "x86-avx2",     "configurePreset": "x86-avx2" },
+    { "name": "x86-c-asan",   "configurePreset": "x86-c-asan" },
+    { "name": "arm64-c",      "configurePreset": "arm64-c" },
+    { "name": "arm64-neon",   "configurePreset": "arm64-neon" },
+    { "name": "arm64-neon-native", "configurePreset": "arm64-neon-native" }
+  ],
+  "testPresets": [
+    { "name": "x86-c",     "configurePreset": "x86-c",     "output": { "outputOnFailure": true } },
+    { "name": "x86-avx2",   "configurePreset": "x86-avx2",   "output": { "outputOnFailure": true } },
+    { "name": "x86-c-asan", "configurePreset": "x86-c-asan", "output": { "outputOnFailure": true } },
+    { "name": "arm64-c",    "configurePreset": "arm64-c",    "output": { "outputOnFailure": true } },
+    { "name": "arm64-neon", "configurePreset": "arm64-neon", "output": { "outputOnFailure": true } },
+    { "name": "arm64-neon-native", "configurePreset": "arm64-neon-native", "output": { "outputOnFailure": true } }
+  ]
+}
