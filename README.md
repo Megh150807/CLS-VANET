@@ -206,12 +206,6 @@ trace prints under a `FALSE` result). See `docs/M6-proverif-verification.md`
 for what each query means and `tools/proverif/README.md` for the full
 methodology and results.
 
-## Status
-
-**M0 complete** — scaffold, vendored core wired with CLLS's verbatim parameters,
-KAT oracle green, primitive tests green. M1 (CLLS parameter-specific arithmetic)
-is next.
-
 ## License
 
 Apache License 2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
